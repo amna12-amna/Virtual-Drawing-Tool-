@@ -1,0 +1,97 @@
+import cv2
+import numpy as np
+
+frameWidth = 1000
+frameHeight = 600
+cap = cv2.VideoCapture(0)
+cap.set(3, frameWidth) #3 is the property ID for width (horizontal resolution).
+cap.set(4, frameHeight) # 4 is the property ID for height (vertical resolution).
+cap.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.75)  # 0.25 (manual) to 0.75 (auto)( Automatically Adjust Brightness Based on Ambient Light)
+#cap.set(10,150) #Manual Brightness
+
+#Format	Purpose	Example
+
+#HSV	Color detection (because it's lighting-independent)	myColors = [[0, 120, 100, 10, 255, 255]]
+#BGR	Displaying images & drawing on frames	myColorValues = [[0, 0, 255]]
+# Define HSV ranges for each color (tuned for better detection)
+myColors = [
+    [0, 100, 100, 10, 255, 255],    # Red
+    [100, 120, 100, 140, 255, 255], # Blue
+    [20, 120, 150, 40, 255, 255],   # Yellow
+    [120, 100, 100, 160, 255, 255]  # Purple
+]
+
+myColorValues = [
+    [0, 0, 255],  # Red
+    [255, 0, 0],  # Blue
+    [0, 255, 255], # Yellow
+    [255, 0, 255]   # Purple
+]
+
+myPoints = []  # [x, y, colorid]
+
+
+def findColor(img, myColors):
+    imgHSV = cv2.cvtColor(img, cv2.COLOR_BGR2HSV) # # Convert BGR image to HSV
+    newPoints = [] #create new points
+    for i, color in enumerate(myColors):
+        lower = np.array(color[:3]) # Extract lower HSV bound
+        upper = np.array(color[3:]) # Extract upper HSV bound
+        mask = cv2.inRange(imgHSV, lower, upper) # Create a binary mask for the color
+#Creates a mask where the detected color is white (255) and everything else is black (0).
+
+        # Improve stability with noise removal
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+
+        x, y = getContours(mask) #Find contours and get the object center
+        if x != 0 and y != 0:
+            newPoints.append([x, y, i])
+
+    return newPoints
+
+
+def getContours(img):
+    contours, _ = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE) #Uses cv2.RETR_EXTERNAL to retrieve only the outer contours, cv2.CHAIN_APPROX_NONE keeps all contour points.
+    x, y, w, h = 0, 0, 0, 0 # Initialize variables
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area > 500: # Ignore small noise
+            peri = cv2.arcLength(cnt, True) # Get perimeter
+            approx = cv2.approxPolyDP(cnt, 0.02 * peri, True) # Approximate the shape
+            x, y, w, h = cv2.boundingRect(approx) # Get bounding box
+    return x + w // 2, y # Return center of the detected object
+
+#Loops through myPoints and draws circles in the detected colors.
+def drawOnCanvas(myPoints, myColorValues):
+    for point in myPoints:
+        cv2.circle(imgResult, (point[0], point[1]), 10, myColorValues[point[2]], cv2.FILLED)
+
+
+while True:
+    success, img = cap.read() # Read frame from the webcam
+    img = cv2.flip(img, 1)  # Flip horizontally for mirror effect
+    imgResult = img.copy() # Make a copy of the image to draw on
+
+    newPoints = findColor(img, myColors) #Calls myColors() to detect colors in the frame.
+    if newPoints:
+        myPoints.extend(newPoints) #.extend() is used instead of .append() to add multiple points at once.
+#Example:If newPoints = [[100, 200, 0], [150, 250, 1]], and myPoints was [[50, 100, 2]],then after .extend(), myPoints becomes:myPoints = [[50, 100, 2], [100, 200, 0], [150, 250, 1]]
+    drawOnCanvas(myPoints, myColorValues)
+
+    cv2.imshow("Result", imgResult)
+
+    key = cv2.waitKey(1) & 0xFF
+    if key == ord('q'):
+        break
+    elif key == ord('d'):  # Delete last point
+        if myPoints:
+            myPoints.pop()
+    elif key == ord('c'):  # Clear all points
+        myPoints.clear()
+    elif key == ord('s'):
+        cv2.imwrite("drawing.png", imgResult)
+        print("Drawing saved as drawing.png")
+
+cap.release()
+cv2.destroyAllWindows()
